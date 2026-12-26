@@ -27,6 +27,10 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
+func (s *Store) Pool() *pgxpool.Pool {
+	return s.pool
+}
+
 // Open connects to the database and creates any missing tables. Existing
 // tables and their data are left alone. Call Close when finished.
 func Open(ctx context.Context, databaseURL string) (*Store, error) {

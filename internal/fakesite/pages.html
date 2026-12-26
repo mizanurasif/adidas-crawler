@@ -1,0 +1,79 @@
+{{define "top"}}<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>FAKE SHOP {{.}}</title></head>
+<body>
+<p class="notice">FAKE SHOP: invented test data</p>
+{{end}}
+
+{{define "listing"}}{{template "top" "メンズ"}}
+<ul class="productList">
+{{range .Products}}<li><a href="/products/{{.No}}">{{.Name}}</a> {{yen .PriceYen}}</li>
+{{end}}{{with .Gone}}<li><a href="/products/{{.}}">販売終了</a></li>{{end}}
+</ul>
+{{with .Next}}<a class="next" href="/men?page={{.}}">次へ</a>{{end}}
+</body></html>
+{{end}}
+
+{{define "product"}}{{template "top" .Name}}
+<nav class="breadcrumb">{{range .Breadcrumb}}<a href="/men">{{.}}</a> / {{end}}</nav>
+<div class="images">{{range .Images}}<img src="{{.}}" alt="">{{end}}</div>
+
+<div class="category">{{.Category}}</div>
+<h1 class="name">{{.Name}}</h1>
+<div class="price">{{yen .PriceYen}}(税込){{if .Sale}} <span class="sale">セール価格</span>{{end}}</div>
+<ul class="sizes">{{range .Sizes}}<li>{{.}}</li>{{end}}</ul>
+<div class="sizeSense"><img src="/slider.gif" title="{{.SizeSense}}" alt="{{.SizeSense}}"></div>
+
+<div class="coordinated">
+{{range .Coordinated}}<div class="item">
+  <a href="/products/{{.No}}"><img src="/images/{{.No}}.jpg" alt=""><span class="itemName">{{.Name}}</span></a>
+  <span class="itemPrice">{{yen .PriceYen}}(税込)</span>
+</div>
+{{end}}</div>
+
+<section class="description">
+  <h2>{{.DescriptionTitle}}</h2>
+  <p>{{.Description}}</p>
+  <ul>{{range .Bullets}}<li>{{.}}</li>{{end}}</ul>
+</section>
+
+{{if .Chart}}<table class="sizeChart">
+<tr><th></th>{{range .ChartSizes}}<th>{{.}}</th>{{end}}</tr>
+{{range .Chart}}<tr><th>{{.Name}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</table>{{end}}
+
+<div class="functions">
+{{range .Functions}}<div class="function"><h3>{{.Name}}</h3><p>{{.Description}}</p></div>
+{{end}}</div>
+
+{{if .Reviews}}<div class="reviewSummary">
+  <span class="rating">{{.Rating}}</span>
+  <span class="count">{{len .Reviews}}</span>
+  <span class="recommended">{{.Recommended}}%</span>
+  <dl>
+    <dt>フィット感</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Fit}}" alt="{{.Fit}}"></dd>
+    <dt>丈感</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Length}}" alt="{{.Length}}"></dd>
+    <dt>品質</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Quality}}" alt="{{.Quality}}"></dd>
+    <dt>着心地</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Comfort}}" alt="{{.Comfort}}"></dd>
+  </dl>
+</div>
+<a class="reviewsLink" href="/reviews/{{.No}}">レビュー</a>{{end}}
+
+<div class="itemTagsPosition"><div class="category_link"><div class="inner">
+{{range .Keywords}}<a href="/men">{{.}}</a>
+{{end}}</div></div></div>
+</body></html>
+{{end}}
+
+{{define "reviews"}}{{template "top" .Product.Name}}
+{{range .Reviews}}<article class="review" data-review-id="{{.ID}}">
+  <span class="reviewDate">{{.Date.Format "2006年1月2日"}}</span>
+  <span class="reviewRating">{{.Rating}}</span>
+  <h3>{{.Title}}</h3>
+  <p>{{.Body}}</p>
+  <span class="reviewer">{{.Reviewer}}</span>
+</article>
+{{end}}
+{{with .Next}}<a class="next" href="/reviews/{{$.Product.No}}?page={{.}}">次へ</a>{{end}}
+</body></html>
+{{end}}
