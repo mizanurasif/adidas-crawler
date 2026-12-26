@@ -1,0 +1,10 @@
+# Confidential spec
+*.pdf
+
+# Crawl results
+/output/*
+!/output/.gitkeep
+
+# Local settings
+.env
+.idea/
