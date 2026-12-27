@@ -3,9 +3,11 @@ package crawl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -115,6 +117,44 @@ func (s *shop) allPages() map[string]int {
 	return want
 }
 
+// checkData compares the product tables with the fake shop's own data. It checks
+// want products, because a crawl with a limit doesn't save all of them.
+// The parser tests already compare every field, so here we check a few fields
+// and that no rows are missing or saved twice.
+func (s *shop) checkData(t *testing.T, want int) {
+	t.Helper()
+	rows, err := s.db.Pool().Query(ctx, `
+		SELECT product_no, concat_ws('|', name, price_yen, coalesce(review_count, 0),
+			(SELECT count(*) FROM reviews r WHERE r.product_no = p.product_no),
+			(SELECT count(*) FROM size_measurements m WHERE m.product_no = p.product_no),
+			(SELECT count(*) FROM coordinated_products c WHERE c.product_no = p.product_no),
+			(SELECT count(*) FROM special_functions f WHERE f.product_no = p.product_no))
+		FROM products p`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	var no, data string
+	if _, err := pgx.ForEachRow(rows, []any{&no, &data}, func() error { got[no] = data; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != want {
+		t.Errorf("got %d products in the table, want %d", len(got), want)
+	}
+	for _, p := range s.Products() {
+		data, ok := got[p.No]
+		if !ok {
+			continue
+		}
+		wantData := fmt.Sprintf("%s|%d|%d|%d|%d|%d|%d", p.Name, p.PriceYen, len(p.Reviews), len(p.Reviews),
+			len(p.Chart)*len(p.ChartSizes()), len(p.Coordinated), len(p.Functions))
+		if data != wantData {
+			t.Errorf("%s:\n got %s\nwant %s", p.No, data, wantData)
+		}
+	}
+}
+
 func (s *shop) count(t *testing.T, status string) int {
 	t.Helper()
 	counts, err := s.db.CountURLs(ctx)
@@ -130,6 +170,7 @@ func TestCrawlSavesTheWholeShop(t *testing.T) {
 	if got, want := s.saved(t), s.allPages(); !maps.Equal(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
+	s.checkData(t, 60)
 	if n := s.count(t, "skipped"); n != 1 {
 		t.Errorf("skipped %d URLs, want only the dead link", n)
 	}
@@ -147,6 +188,7 @@ func TestCrawlStopsAtTheLimit(t *testing.T) {
 	if len(got) != 30 {
 		t.Errorf("saved %d products, want exactly 30", len(got))
 	}
+	s.checkData(t, 30)
 	for no, n := range got {
 		if n != all[no] {
 			t.Errorf("%s: saved %d pages, want %d", no, n, all[no])
@@ -164,6 +206,7 @@ func TestCrawlSurvivesFailures(t *testing.T) {
 	if got, want := s.saved(t), s.allPages(); !maps.Equal(got, want) {
 		t.Errorf("results differ from a clean crawl: got %v\nwant %v", got, want)
 	}
+	s.checkData(t, 60)
 }
 
 func TestStoppedCrawlCanBeResumed(t *testing.T) {
@@ -181,6 +224,7 @@ func TestStoppedCrawlCanBeResumed(t *testing.T) {
 	if got, want := s.saved(t), s.allPages(); !maps.Equal(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
+	s.checkData(t, 60)
 	for u, n := range s.hits {
 		if n != 1 && u != "/robots.txt" {
 			t.Errorf("fetched %s %d times", u, n)
@@ -201,6 +245,7 @@ func TestTwoCrawlersShareTheWork(t *testing.T) {
 	if got := len(s.saved(t)); got != 40 {
 		t.Errorf("saved %d products, want exactly 40", got)
 	}
+	s.checkData(t, 40)
 }
 
 func TestBlockingSiteStopsTheCrawl(t *testing.T) {
@@ -240,5 +285,39 @@ func TestDifferentSitesCannotBeMixed(t *testing.T) {
 	}
 	if err := s.crawler.Run(ctx); err == nil {
 		t.Error("the fake shop was crawled into a database with another site")
+	}
+}
+
+// redesigned is a site where one product page has a new design, so our
+// selectors find nothing on it.
+type redesigned struct {
+	fetch.Fetcher
+	broken string // product number
+}
+
+func (r *redesigned) Fetch(ctx context.Context, url string) (fetch.Page, error) {
+	page, err := r.Fetcher.Fetch(ctx, url)
+	if strings.HasSuffix(url, "/products/"+r.broken) {
+		page.Body = []byte("<h2>" + r.broken + "</h2>")
+	}
+	return page, err
+}
+
+func TestPageWeCannotReadIsFailedButKept(t *testing.T) {
+	s := newShop(t, 10, 300, fakesite.Faults{})
+	s.crawler.Fetcher = &redesigned{Fetcher: s.crawler.Fetcher, broken: "A0003"}
+	s.run(t)
+	s.checkData(t, 9) // the other products are not affected
+
+	var status string
+	var hasPage bool
+	err := s.db.Pool().QueryRow(ctx, `
+		SELECT status, EXISTS (SELECT FROM pages WHERE url_id = id)
+		FROM urls WHERE product_no = 'A0003' AND kind = 'product'`).Scan(&status, &hasPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" || !hasPage {
+		t.Errorf("got status %s, page kept: %v, want failed and true", status, hasPage)
 	}
 }

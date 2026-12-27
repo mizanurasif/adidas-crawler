@@ -8,9 +8,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/PuerkitoBio/goquery"
+	"github.com/jackc/pgx/v5"
+
 	"adidas-crawler/internal/fetch"
 	"adidas-crawler/internal/parse"
 	"adidas-crawler/internal/queue"
+	"adidas-crawler/internal/store"
 )
 
 const (
@@ -106,8 +110,53 @@ func (c *Crawler) crawl(ctx, jobCtx context.Context, job queue.Job) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", errParse, err)
 	}
-	//8. Done: in one transaction, mark the URL done and add the new links.
-	return c.Queue.Done(jobCtx, job, c.follow(job, links), nil)
+	// Read the product or the reviews from the page.
+	save, err := readPage(jobCtx, job, page)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errParse, err)
+	}
+	//8. Done: in one transaction, mark the URL done, add the new links and save the data.
+	return c.Queue.Done(jobCtx, job, c.follow(job, links), save)
+}
+
+// readPage runs the right parsers for this kind of page. It doesn't save
+// anything yet. It returns a function that does, and the queue calls it inside
+// the transaction that marks the URL as done.
+func readPage(ctx context.Context, job queue.Job, page fetch.Page) (func(pgx.Tx) error, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(page.Body))
+	if err != nil {
+		return nil, err
+	}
+
+	switch job.Kind {
+	case queue.Product:
+		product, err := parse.ProductPage(doc, page.FinalURL)
+		if err != nil {
+			return nil, err
+		}
+		sizes, err := parse.SizeChart(doc)
+		if err != nil {
+			return nil, err
+		}
+		data := store.ProductData{
+			ProductNo: job.ProductNo,
+			URL:       page.FinalURL,
+			Product:   product,
+			Sizes:     sizes,
+			Summary:   parse.Summary(doc),
+		}
+		return func(tx pgx.Tx) error { return store.SaveProduct(ctx, tx, data) }, nil
+
+	case queue.Reviews:
+		reviews, err := parse.Reviews(doc)
+		if err != nil {
+			return nil, err
+		}
+		return func(tx pgx.Tx) error { return store.SaveReviews(ctx, tx, job.ProductNo, reviews) }, nil
+
+	default:
+		return nil, nil // a listing has only links, so there is nothing to save
+	}
 }
 
 // fetch downloads the page when it is our turn.
