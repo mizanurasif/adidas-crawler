@@ -27,11 +27,10 @@ func TestSummaryOfFakeShop(t *testing.T) {
 		checkNumber(t, want.No, "rating", got.Rating, rating)
 		checkNumber(t, want.No, "count", got.Count, float64(len(want.Reviews)))
 		checkNumber(t, want.No, "recommended", got.RecommendedPercent, float64(want.Recommended))
-		// Every fake product has these same four scores.
-		checkNumber(t, want.No, "fit", got.Fit, 2.6)
-		checkNumber(t, want.No, "length", got.Length, 3.0)
-		checkNumber(t, want.No, "quality", got.Quality, 4.5)
-		checkNumber(t, want.No, "comfort", got.Comfort, 4.2)
+		checkNumber(t, want.No, "fit", got.Fit, want.Fit)
+		checkNumber(t, want.No, "length", got.Length, want.Length)
+		checkNumber(t, want.No, "quality", got.Quality, want.Quality)
+		checkNumber(t, want.No, "comfort", got.Comfort, want.Comfort)
 	}
 }
 
@@ -78,8 +77,8 @@ func TestReviewsOfFakeShop(t *testing.T) {
 
 func TestReviewWithoutAnIDGetsOne(t *testing.T) {
 	doc := readHTML(t, `
-		<div class="review"><span class="reviewRating">5</span><p>とても良い</p></div>
-		<div class="review"><span class="reviewRating">4</span><p>少し小さい</p></div>`)
+		<div data-auto-id="review"><div class="reviews-wrapper_text__x">とても良い</div></div>
+		<div data-auto-id="review"><div class="reviews-wrapper_text__x">少し小さい</div></div>`)
 	first, err := Reviews(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -100,26 +99,38 @@ func TestReviewWithoutAnIDGetsOne(t *testing.T) {
 }
 
 func TestEmptyReviewIsAnError(t *testing.T) {
-	if _, err := Reviews(readHTML(t, `<div class="review"><b>new design</b></div>`)); err == nil {
+	if _, err := Reviews(readHTML(t, `<div data-auto-id="review"><b>new design</b></div>`)); err == nil {
 		t.Error("want an error, because nothing could be read")
 	}
 }
 
-func TestReadNumber(t *testing.T) {
-	tests := []struct {
-		text string
-		want Number
-	}{
-		{"2.6 / 5", Number{true, 2.6}},
-		{"95%", Number{true, 95}},
-		{"1,234件", Number{true, 1234}},
-		{"0", Number{true, 0}},
-		{"なし", Number{}},
-		{"", Number{}},
+// These are the real scores of KE3538. Its page shows 4.3 from 1999 reviews.
+func TestCombineRatings(t *testing.T) {
+	doc := readHTML(t, `<script id="__NEXT_DATA__" type="application/json">
+		{"props": {"pageProps": {"initialState": {"ratingsReviews": {
+			"ratings": {"value": {"right": {"overallRating": 3.7, "reviewCount": 3, "recommendationPercentage": 67,
+				"secondaryRatings": [{"name": "Fit", "averageRating": 2.33}, {"name": "Comfort", "averageRating": 4}]}}},
+			"foreignRatings": {"value": {"right": {"overallRating": 4.9, "reviewCount": 1996, "recommendationPercentage": 99,
+				"secondaryRatings": [{"name": "Fit", "averageRating": 3.07}, {"name": "Comfort", "averageRating": 4.56}]}}}
+		}}}}}</script>`)
+	got := Summary(doc)
+	checkNumber(t, "KE3538", "rating", got.Rating, 4.3)
+	checkNumber(t, "KE3538", "count", got.Count, 1999)
+	checkNumber(t, "KE3538", "recommended", got.RecommendedPercent, 98.95)
+	checkNumber(t, "KE3538", "fit", got.Fit, 2.7)
+	checkNumber(t, "KE3538", "comfort", got.Comfort, 4.28)
+	if got.Length.Found {
+		t.Errorf("the page has no length score, but got %v", got.Length.Value)
 	}
-	for _, test := range tests {
-		if got := readNumber(test.text); got != test.want {
-			t.Errorf("%q: got %+v, want %+v", test.text, got, test.want)
-		}
+}
+
+func TestReadStars(t *testing.T) {
+	doc := readHTML(t, `<i class="star-mask" style="width: 100%;"></i><i class="star-mask" style="width: 50%;"></i>
+		<i class="star-mask" style="width: 0%;"></i>`)
+	if got := readStars(doc.Find(".star-mask")); got != (Number{true, 1.5}) {
+		t.Errorf("got %+v, want 1.5", got)
+	}
+	if got := readStars(doc.Find(".none")); got.Found {
+		t.Errorf("there are no stars, but got %+v", got)
 	}
 }

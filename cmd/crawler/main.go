@@ -1,9 +1,11 @@
-// Command crawler runs the crawl, status, retry-failed and unblock commands.
+// Command crawler runs the crawl, import, export, status, retry-failed and
+// unblock commands.
 package main
 
 import (
 	"adidas-crawler/internal/config"
 	"adidas-crawler/internal/crawl"
+	"adidas-crawler/internal/export"
 	"adidas-crawler/internal/fetch"
 	"adidas-crawler/internal/queue"
 	"adidas-crawler/internal/store"
@@ -15,7 +17,7 @@ import (
 	"os/signal"
 )
 
-const commands = "crawl, status, retry-failed, unblock"
+const commands = "crawl, import, export, status, retry-failed, unblock"
 
 func main() {
 	// Ctrl+C cancels ctx, which stops any running database query.
@@ -56,6 +58,10 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "crawl":
 		return runCrawl(ctx, cfg, db, q)
+	case "import":
+		return importPages(ctx, cfg, q, args[1:])
+	case "export":
+		return exportWorkbook(ctx, db, args[1:])
 	case "status":
 		return status(ctx, db)
 	case "retry-failed":
@@ -104,6 +110,34 @@ func runCrawl(ctx context.Context, cfg config.Config, db *store.Store, q *queue.
 	}
 	fmt.Println("crawl finished")
 	return status(ctx, db)
+}
+
+// importPages reads product pages saved from a browser. It sends no requests.
+func importPages(ctx context.Context, cfg config.Config, q *queue.Queue, args []string) error {
+	flags := flag.NewFlagSet("import", flag.ExitOnError)
+	dir := flags.String("dir", "output/pages", "folder with the saved .html files")
+	flags.Parse(args)
+
+	rules, err := config.RulesFor(cfg.SeedURL)
+	if err != nil {
+		return err
+	}
+	n, err := crawl.Import(ctx, q, rules, *dir)
+	fmt.Printf("%d pages imported from %s\n", n, *dir)
+	return err
+}
+
+func exportWorkbook(ctx context.Context, db *store.Store, args []string) error {
+	flags := flag.NewFlagSet("export", flag.ExitOnError)
+	out := flags.String("out", "output/products.xlsx", "file to write")
+	flags.Parse(args)
+
+	n, err := export.Workbook(ctx, db.Pool(), *out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d products written to %s\n", n, *out)
+	return nil
 }
 
 func unblock(ctx context.Context, q *queue.Queue) error {

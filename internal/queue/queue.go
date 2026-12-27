@@ -193,6 +193,44 @@ func (q *Queue) Done(ctx context.Context, j Job, found []Link, save func(pgx.Tx)
 	})
 }
 
+// AddDone saves the data of a product page that we didn't have to crawl. The
+// product gets a slot, so a later crawl doesn't fetch it again and still stops
+// at the limit. If the product is already known, only its data is replaced.
+func (q *Queue) AddDone(ctx context.Context, link Link, save func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
+		if err := addLinks(ctx, tx, []Link{link}, nil); err != nil {
+			return err
+		}
+		var id int64
+		var status string
+		var hasSlot bool
+		err := tx.QueryRow(ctx, `
+			SELECT id, status, has_product_slot FROM urls
+			WHERE product_no = $1 AND kind = 'product' FOR UPDATE`, link.ProductNo).Scan(&id, &status, &hasSlot)
+		if err != nil {
+			return fmt.Errorf("find %s: %w", link.URL, err)
+		}
+		if status == "working" {
+			return fmt.Errorf("product %s is being crawled now", link.ProductNo)
+		}
+		if !hasSlot {
+			got, err := q.takeSlot(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !got {
+				return fmt.Errorf("the limit of %d products is reached", q.maxProducts)
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE urls SET status = 'done', finished_at = now(), last_error = NULL
+			WHERE id = $1`, id); err != nil {
+			return fmt.Errorf("finish %s: %w", link.URL, err)
+		}
+		return save(tx)
+	})
+}
+
 // addLinks inserts links, skipping any URL or product that is already queued.
 func addLinks(ctx context.Context, tx pgx.Tx, links []Link, foundOn *int64) error {
 	// Two workers often find the same links. Inserting in the same order stops

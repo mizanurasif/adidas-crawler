@@ -9,8 +9,10 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-// This matches our fake shop. Change it when we see the real Adidas page.
-const sizeChartSelector = "table.sizeChart"
+// 実寸サイズ means the measured size of this product. The same window also has
+// tables called 参考サイズ. Those are body sizes, the same for every product, so
+// we don't read them.
+const sizeChartSelector = `table[aria-label="実寸サイズ"]`
 
 // A number and maybe a unit after it, like "82.5cm" or "82.5".
 var numberAndUnit = regexp.MustCompile(`^([0-9]+\.?[0-9]*) *([a-zA-Z]*)$`)

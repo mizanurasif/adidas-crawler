@@ -24,11 +24,11 @@ type Rules struct {
 	pageParams []string
 }
 
-// adidasRules are based on the redirects we saw: the site refused our requests,
-// so check them against real pages before the first crawl.
+// adidasRules match the links seen on the site in December 2026. Its categories
+// have Japanese names, like /メンズ-tシャツ?start=48.
 var adidasRules = Rules{
 	Hosts:      []string{"www.adidas.jp", "shop.adidas.jp"},
-	listing:    regexp.MustCompile(`^/men(?:[-_/].*)?$`),
+	listing:    regexp.MustCompile(`^/(?:men|メンズ)(?:[-_/].*)?$`),
 	product:    regexp.MustCompile(`^/[^/]+/([A-Z0-9]{6})(?:\.html)?$`), // /-/HB9386.html
 	pageParams: []string{"start"},
 }

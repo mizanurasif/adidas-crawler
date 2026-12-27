@@ -60,7 +60,7 @@ func TestSizeChartOfFakeShop(t *testing.T) {
 }
 
 func TestSizeChartSkipsEmptyCells(t *testing.T) {
-	got, err := SizeChart(readHTML(t, `<table class="sizeChart">
+	got, err := SizeChart(readHTML(t, `<table aria-label="実寸サイズ">
 		<tr><th></th><th>S</th><th>M</th><th>L</th></tr>
 		<tr><th>胸囲</th><td> 78.5cm </td><td></td><td>86.5cm</td></tr>
 	</table>`))
@@ -77,7 +77,7 @@ func TestSizeChartSkipsEmptyCells(t *testing.T) {
 }
 
 func TestSizeChartWithWrongRowLengthIsAnError(t *testing.T) {
-	_, err := SizeChart(readHTML(t, `<table class="sizeChart">
+	_, err := SizeChart(readHTML(t, `<table aria-label="実寸サイズ">
 		<tr><th></th><th>S</th><th>M</th></tr>
 		<tr><th>胸囲</th><td>78.5cm</td></tr>
 	</table>`))

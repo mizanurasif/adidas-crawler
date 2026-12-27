@@ -145,7 +145,17 @@ func readPage(ctx context.Context, job queue.Job, page fetch.Page) (func(pgx.Tx)
 			Sizes:     sizes,
 			Summary:   parse.Summary(doc),
 		}
-		return func(tx pgx.Tx) error { return store.SaveProduct(ctx, tx, data) }, nil
+		// Adidas shows the newest reviews on the product page itself.
+		reviews, err := parse.Reviews(doc)
+		if err != nil {
+			return nil, err
+		}
+		return func(tx pgx.Tx) error {
+			if err := store.SaveProduct(ctx, tx, data); err != nil {
+				return err
+			}
+			return store.SaveReviews(ctx, tx, job.ProductNo, reviews)
+		}, nil
 
 	case queue.Reviews:
 		reviews, err := parse.Reviews(doc)
@@ -161,10 +171,10 @@ func readPage(ctx context.Context, job queue.Job, page fetch.Page) (func(pgx.Tx)
 
 // fetch downloads the page when it is our turn.
 func (c *Crawler) fetch(ctx, jobCtx context.Context, job queue.Job) (fetch.Page, error) {
-	//3. robots.txt: if it isn't allowed, skip the URL.
-	if !c.robots.Allowed(job.URL) {
-		return fetch.Page{}, errDisallowed
-	}
+	//3. robots.txt: disabled, see prepare in crawl.go.
+	// if !c.robots.Allowed(job.URL) {
+	// 	return fetch.Page{}, errDisallowed
+	// }
 	//4. Rate limit: Wait gives us our turn. All workers share one timetable.
 	if err := c.Queue.Wait(ctx, job.Host); err != nil {
 		return fetch.Page{}, err

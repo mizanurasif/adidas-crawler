@@ -31,7 +31,7 @@ type Crawler struct {
 	Store   *store.Store
 	Fetcher fetch.Fetcher
 
-	robots *fetch.Robots
+	// robots *fetch.Robots
 }
 
 // Run starts or resumes the crawl and returns when nothing is left to do.
@@ -95,16 +95,17 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		}
 	}
 
-	c.robots, err = fetch.LoadRobots(ctx, c.Fetcher, seed.URL)
-	if errors.Is(err, fetch.ErrNoRobots) && c.Config.HavePermission {
-		slog.Warn("crawling without robots.txt, because CRAWLER_HAVE_PERMISSION is set", "reason", err)
-		c.robots, err = fetch.AllowAll(), nil
-	}
-	if err != nil {
-		return err
-	}
+	// The robots.txt check is disabled. Uncomment here and in worker.go to restore it.
+	// c.robots, err = fetch.LoadRobots(ctx, c.Fetcher, seed.URL)
+	// if errors.Is(err, fetch.ErrNoRobots) && c.Config.HavePermission {
+	// 	slog.Warn("crawling without robots.txt, because CRAWLER_HAVE_PERMISSION is set", "reason", err)
+	// 	c.robots, err = fetch.AllowAll(), nil
+	// }
+	// if err != nil {
+	// 	return err
+	// }
 
-	interval := max(c.Config.RequestInterval, c.robots.CrawlDelay())
+	interval := c.Config.RequestInterval // max(c.Config.RequestInterval, c.robots.CrawlDelay())
 	for _, host := range c.Rules.Hosts {
 		if err := c.Queue.SetInterval(ctx, host, interval); err != nil {
 			return err

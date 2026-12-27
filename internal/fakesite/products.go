@@ -14,7 +14,7 @@ type Product struct {
 	PriceYen                      int
 	Sale                          bool
 	Images, Sizes                 []string
-	SizeSense                     string
+	SizeSense                     string // empty if there are no reviews
 	DescriptionTitle              string
 	Description                   string
 	Bullets                       []string
@@ -24,7 +24,7 @@ type Product struct {
 	Keywords                      []string
 	Rating                        string // empty if there are no reviews
 	Recommended                   int    // percent
-	Fit, Length, Quality, Comfort string
+	Fit, Length, Quality, Comfort float64
 	Reviews                       []Review
 }
 
@@ -59,7 +59,6 @@ func newProduct(i int) Product {
 		Sale:             i%3 == 0,
 		Images:           []string{"/images/" + productNo(i) + "_1.jpg", "/images/" + productNo(i) + "_2.jpg"},
 		Sizes:            []string{"M", "O (XL)", "XO (2XL)"},
-		SizeSense:        fmt.Sprintf("2.%d / 5", i%10),
 		DescriptionTitle: "快適なワークアウトに貢献する、テスト用レイヤー。",
 		Description:      "これはクローラーのテスト用に作られた架空の商品です。",
 		Bullets:          []string{"汗を逃がして身体をドライに保つ", "商品番号：" + productNo(i), "色：ブラック"},
@@ -125,7 +124,35 @@ func addReviews(p *Product, i int) {
 	}
 	p.Rating = strconv.FormatFloat(float64(sum)/float64(count), 'f', 1, 64)
 	p.Recommended = 100 - i%4*5
-	p.Fit, p.Length, p.Quality, p.Comfort = "2.6 / 5", "3.0 / 5", "4.5 / 5", "4.2 / 5"
+	p.Fit, p.Length, p.Quality, p.Comfort = 2+float64(i%10)/10, 3.0, 4.5, 4.2
+	p.SizeSense = fmt.Sprintf("%.1f / 5", p.Fit)
+}
+
+// PageData is the JSON inside the product page, in the same shape as Adidas's.
+func (p Product) PageData() any {
+	type m = map[string]any
+	ratings := m{"overallRating": 0, "reviewCount": 0, "secondaryRatings": []m{}}
+	if len(p.Reviews) > 0 {
+		rating, _ := strconv.ParseFloat(p.Rating, 64)
+		ratings = m{
+			"overallRating": rating, "reviewCount": len(p.Reviews), "recommendationPercentage": p.Recommended,
+			"secondaryRatings": []m{
+				{"name": "Fit", "averageRating": p.Fit}, {"name": "Length", "averageRating": p.Length},
+				{"name": "Comfort", "averageRating": p.Comfort}, {"name": "Quality", "averageRating": p.Quality},
+			},
+		}
+	}
+	state := m{"ratingsReviews": m{"ratings": m{"value": m{"right": ratings}}}}
+	return m{"props": m{"pageProps": m{"initialState": state}}}
+}
+
+// Stars is how full each of the five stars is, in percent.
+func (r Review) Stars() []int {
+	stars := make([]int, 5)
+	for i := range min(r.Rating, 5) {
+		stars[i] = 100
+	}
+	return stars
 }
 
 // yen formats 3072 as ¥3,072.

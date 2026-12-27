@@ -15,49 +15,38 @@
 {{end}}
 
 {{define "product"}}{{template "top" .Name}}
-<nav class="breadcrumb">{{range .Breadcrumb}}<a href="/men">{{.}}</a> / {{end}}</nav>
-<div class="images">{{range .Images}}<img src="{{.}}" alt="">{{end}}</div>
+<ol data-auto-id="breadcrumbs-desktop"><li><a>戻る</a></li>{{range .Breadcrumb}}<li><a href="/men">{{.}}</a></li>{{end}}</ol>
+<section data-auto-id="image-grid">{{range .Images}}<picture data-testid="pdp-gallery-picture"><img src="{{.}}" alt=""></picture>{{end}}</section>
 
-<div class="category">{{.Category}}</div>
-<h1 class="name">{{.Name}}</h1>
-<div class="price">{{yen .PriceYen}}(税込){{if .Sale}} <span class="sale">セール価格</span>{{end}}</div>
-<ul class="sizes">{{range .Sizes}}<li>{{.}}</li>{{end}}</ul>
-<div class="sizeSense"><img src="/slider.gif" title="{{.SizeSense}}" alt="{{.SizeSense}}"></div>
+<div data-auto-id="product-category">{{.Category}}</div>
+<h1 data-auto-id="product-title">{{.Name}}</h1>
+<div data-testid="product-purpose-summary">{{.DescriptionTitle}}</div>
+<div data-testid="price-component"><span>{{if .Sale}}セール価格{{else}}価格{{end}}</span> <span>{{yen .PriceYen}}(税込)</span></div>
+<div data-auto-id="size-selector">{{range .Sizes}}<button class="size-selector_size__a1">{{.}}</button>{{end}}
+<button class="size-selector_size__a1 size-selector_size-selector__size--unavailable__b2">売り切れ</button></div>
 
-<div class="coordinated">
-{{range .Coordinated}}<div class="item">
-  <a href="/products/{{.No}}"><img src="/images/{{.No}}.jpg" alt=""><span class="itemName">{{.Name}}</span></a>
-  <span class="itemPrice">{{yen .PriceYen}}(税込)</span>
-</div>
-{{end}}</div>
+{{if .Coordinated}}<ul id="gl-carousel-native-product-carousel-complete-the-look-recs-content">
+{{range .Coordinated}}<li>
+  <a href="/products/{{.No}}?slot=1"><img src="/images/{{.No}}.jpg" alt="">
+  <div data-testid="price-component"><span>価格</span> <span>{{yen .PriceYen}}(税込)</span></div><h4>{{.Name}}</h4></a>
+</li>
+{{end}}</ul>{{end}}
 
-<section class="description">
-  <h2>{{.DescriptionTitle}}</h2>
-  <p>{{.Description}}</p>
-  <ul>{{range .Bullets}}<li>{{.}}</li>{{end}}</ul>
-</section>
+<div class="description_text-content__c3"><p>{{.Description}}</p></div>
+<div data-auto-id="specifications-section"><ul>{{range .Bullets}}<li>{{.}}</li>{{end}}</ul></div>
 
-{{if .Chart}}<table class="sizeChart">
-<tr><th></th>{{range .ChartSizes}}<th>{{.}}</th>{{end}}</tr>
-{{range .Chart}}<tr><th>{{.Name}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>
-{{end}}</table>{{end}}
+{{if .Chart}}<table aria-label="実寸サイズ"><caption>実寸サイズ</caption>
+<thead><tr><th></th>{{range .ChartSizes}}<th>{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Chart}}<tr><th>{{.Name}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</tbody></table>{{end}}
+<table><tr><th>ラベルサイズ</th><th>M</th></tr><tr><th>ウェスト</th><td>75 - 78cm</td></tr></table>
 
 <div class="functions">
 {{range .Functions}}<div class="function"><h3>{{.Name}}</h3><p>{{.Description}}</p></div>
 {{end}}</div>
 
-{{if .Reviews}}<div class="reviewSummary">
-  <span class="rating">{{.Rating}}</span>
-  <span class="count">{{len .Reviews}}</span>
-  <span class="recommended">{{.Recommended}}%</span>
-  <dl>
-    <dt>フィット感</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Fit}}" alt="{{.Fit}}"></dd>
-    <dt>丈感</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Length}}" alt="{{.Length}}"></dd>
-    <dt>品質</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Quality}}" alt="{{.Quality}}"></dd>
-    <dt>着心地</dt><dd class="BVRRRatingRadioImage"><img src="/slider.gif" title="{{.Comfort}}" alt="{{.Comfort}}"></dd>
-  </dl>
-</div>
-<a class="reviewsLink" href="/reviews/{{.No}}">レビュー</a>{{end}}
+{{if .Reviews}}<a class="reviewsLink" href="/reviews/{{.No}}">レビュー</a>{{end}}
+<script id="__NEXT_DATA__" type="application/json">{{.PageData}}</script>
 
 <div class="itemTagsPosition"><div class="category_link"><div class="inner">
 {{range .Keywords}}<a href="/men">{{.}}</a>
@@ -66,13 +55,13 @@
 {{end}}
 
 {{define "reviews"}}{{template "top" .Product.Name}}
-{{range .Reviews}}<article class="review" data-review-id="{{.ID}}">
-  <span class="reviewDate">{{.Date.Format "2006年1月2日"}}</span>
-  <span class="reviewRating">{{.Rating}}</span>
-  <h3>{{.Title}}</h3>
-  <p>{{.Body}}</p>
-  <span class="reviewer">{{.Reviewer}}</span>
-</article>
+{{range .Reviews}}<div data-auto-id="review" data-review-id="{{.ID}}">
+  {{range .Stars}}<div class="gl-star-icon__star-mask" style="width: {{.}}%;"></div>{{end}}
+  <span class="reviews-wrapper_user-name__d4">{{.Reviewer}}</span>
+  <h4 class="reviews-wrapper_title__e5">{{.Title}}</h4>
+  <span class="reviews-wrapper_date__f6">{{.Date.Format "2006年1月2日"}}</span>
+  <div class="reviews-wrapper_text__g7">{{.Body}}</div>
+</div>
 {{end}}
 {{with .Next}}<a class="next" href="/reviews/{{$.Product.No}}?page={{.}}">次へ</a>{{end}}
 </body></html>

@@ -3,65 +3,91 @@ package parse
 import (
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
 )
 
-// These match our fake shop. Change them when we see the real Adidas page.
+// These match the pages of www.adidas.jp saved in December 2026. The class names
+// end in generated letters, so we match only the first part.
 const (
-	summaryRatingSelector      = ".reviewSummary .rating"
-	summaryCountSelector       = ".reviewSummary .count"
-	summaryRecommendedSelector = ".reviewSummary .recommended"
-	summaryLabelSelector       = ".reviewSummary dt"
-
-	reviewSelector         = ".review"
-	reviewIDAttribute      = "data-review-id"
-	reviewDateSelector     = ".reviewDate"
-	reviewRatingSelector   = ".reviewRating"
-	reviewTitleSelector    = "h3"
-	reviewBodySelector     = "p"
-	reviewReviewerSelector = ".reviewer"
+	reviewSelector         = `[data-auto-id="review"]`
+	reviewIDAttribute      = "data-review-id" // Adidas doesn't show IDs, our fake shop does
+	reviewDateSelector     = `[class*="reviews-wrapper_date"]`
+	reviewStarSelector     = `[class*="star-mask"]`
+	reviewTitleSelector    = `[class*="reviews-wrapper_title"]`
+	reviewBodySelector     = `[class*="reviews-wrapper_text"]`
+	reviewReviewerSelector = `[class*="reviews-wrapper_user-name"]`
 )
 
 // Go describes a date format by writing this exact day: January 2, 2006.
 const japaneseDate = "2006年1月2日"
 
-// The first number in a text, like 2.6 in "2.6 / 5" or 1,234 in "1,234件".
-var firstNumber = regexp.MustCompile(`[0-9][0-9,]*\.?[0-9]*`)
+// How full one star is, like 100 in "width: 100%;".
+var starWidth = regexp.MustCompile(`width: *([0-9.]+)%`)
 
 // Summary reads the review scores from a product page.
+//
+// They come from the data inside the page, because the page shows some of them
+// only as sliders without numbers, and doesn't show the recommended rate. It
+// also names the comfort slider 幅 (width) by mistake.
+//
+// Adidas keeps two sets of scores: from Japan and from other countries. We
+// combine them the way the page does.
 func Summary(doc *goquery.Document) ReviewSummary {
-	s := ReviewSummary{
-		Rating:             readNumber(text(doc.Find(summaryRatingSelector).First())),
-		Count:              readNumber(text(doc.Find(summaryCountSelector).First())),
-		RecommendedPercent: readNumber(text(doc.Find(summaryRecommendedSelector).First())),
+	reviews := readPageData(doc).Props.PageProps.InitialState.RatingsReviews
+	return combineRatings(reviews.Ratings.Value.Right, reviews.ForeignRatings.Value.Right)
+}
+
+func combineRatings(japan, foreign ratings) ReviewSummary {
+	count := japan.ReviewCount + foreign.ReviewCount
+	if count == 0 {
+		return ReviewSummary{}
+	}
+	if japan.ReviewCount == 0 {
+		japan = foreign
+	}
+	if foreign.ReviewCount == 0 {
+		foreign = japan
 	}
 
-	// The other scores are pictures of a slider. The number is only in the
-	// title of the picture, like title="2.6 / 5". The label before the picture
-	// tells us which score it is.
-	doc.Find(summaryLabelSelector).Each(func(_ int, label *goquery.Selection) {
-		score := readNumber(label.Next().Find("img").AttrOr("title", ""))
-
-		switch text(label) {
-		case "フィット感":
-			s.Fit = score
-		case "丈感":
-			s.Length = score
-		case "品質":
-			s.Quality = score
-		case "着心地":
-			s.Comfort = score
+	// The page shows the average of the two scores, even if one of them comes
+	// from many more reviews.
+	average := func(names ...string) Number {
+		a, okA := japan.score(names...)
+		b, okB := foreign.score(names...)
+		if !okA || !okB {
+			return Number{}
 		}
-	})
+		return Number{Found: true, Value: round2((a + b) / 2)}
+	}
+	s := ReviewSummary{
+		Rating:  Number{Found: true, Value: round2((japan.OverallRating + foreign.OverallRating) / 2)},
+		Count:   Number{Found: true, Value: float64(count)},
+		Fit:     average("Fit", "Size"), // shoes have Size instead of Fit
+		Length:  average("Length"),
+		Quality: average("Quality"),
+		Comfort: average("Comfort"),
+	}
+
+	// This is a share of the reviewers, so here every reviewer counts the same.
+	if japan.RecommendedPercent != nil && foreign.RecommendedPercent != nil {
+		a, b := float64(japan.ReviewCount), float64(foreign.ReviewCount)
+		s.RecommendedPercent = Number{Found: true,
+			Value: round2((*japan.RecommendedPercent*a + *foreign.RecommendedPercent*b) / (a + b))}
+	}
 	return s
 }
 
-// Reviews reads every review on one review page.
+func round2(x float64) float64 {
+	return math.Round(x*100) / 100
+}
+
+// Reviews reads every review on a page. An Adidas product page has only the
+// newest ones, even if the product has many more.
 // If there are none, the result is empty and there is no error.
 func Reviews(doc *goquery.Document) ([]Review, error) {
 	var reviews []Review
@@ -72,7 +98,7 @@ func Reviews(doc *goquery.Document) ([]Review, error) {
 		r := Review{
 			ID:         box.AttrOr(reviewIDAttribute, ""),
 			Date:       readDate(text(box.Find(reviewDateSelector).First())),
-			Rating:     readNumber(text(box.Find(reviewRatingSelector).First())),
+			Rating:     readStars(box.Find(reviewStarSelector)),
 			Title:      text(box.Find(reviewTitleSelector).First()),
 			Body:       text(box.Find(reviewBodySelector).First()),
 			ReviewerID: text(box.Find(reviewReviewerSelector).First()),
@@ -100,17 +126,16 @@ func makeReviewID(r Review) string {
 	return fmt.Sprintf("%x", hash[:8])
 }
 
-// readNumber finds the first number in a text.
-func readNumber(s string) Number {
-	found := firstNumber.FindString(s)
-	if found == "" {
-		return Number{}
-	}
-	value, err := strconv.ParseFloat(strings.ReplaceAll(found, ",", ""), 64)
-	if err != nil {
-		return Number{}
-	}
-	return Number{Found: true, Value: value}
+// readStars adds up how full the stars of a review are.
+func readStars(stars *goquery.Selection) Number {
+	total := 0.0
+	stars.Each(func(_ int, star *goquery.Selection) {
+		if width := starWidth.FindStringSubmatch(star.AttrOr("style", "")); width != nil {
+			percent, _ := strconv.ParseFloat(width[1], 64)
+			total += percent / 100
+		}
+	})
+	return Number{Found: total > 0, Value: round2(total)}
 }
 
 // readDate reads a date like "2021年9月18日".

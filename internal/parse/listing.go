@@ -3,6 +3,7 @@ package parse
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/url"
 
 	"github.com/PuerkitoBio/goquery"
@@ -28,4 +29,14 @@ func Links(body []byte, pageURL string) ([]string, error) {
 		}
 	})
 	return links, nil
+}
+
+// Address returns the page's own address, which it names in its canonical link.
+// It is empty if the page doesn't say.
+func Address(page io.Reader) (string, error) {
+	doc, err := goquery.NewDocumentFromReader(page)
+	if err != nil {
+		return "", fmt.Errorf("read HTML: %w", err)
+	}
+	return doc.Find(`link[rel="canonical"]`).AttrOr("href", ""), nil
 }

@@ -80,7 +80,7 @@ func checkList(t *testing.T, product, field string, got, want []string) {
 }
 
 func TestProductPageWithOnlyAName(t *testing.T) {
-	got, err := ProductPage(readHTML(t, `<h1 class="name">
+	got, err := ProductPage(readHTML(t, `<h1 data-auto-id="product-title">
 		Tシャツ
 		ブラック </h1>`), "http://shop/products/A1")
 	if err != nil {
@@ -97,6 +97,32 @@ func TestProductPageWithOnlyAName(t *testing.T) {
 func TestProductPageWithoutANameIsAnError(t *testing.T) {
 	if _, err := ProductPage(readHTML(t, "<h1>ホーム</h1>"), "http://shop/"); err == nil {
 		t.Error("want an error, because this is not a product page")
+	}
+}
+
+// Adidas loads pictures late, and a page can be saved before its description is
+// shown. Then the values come from the data inside the page.
+func TestProductPageUsesTheDataInside(t *testing.T) {
+	got, err := ProductPage(readHTML(t, `<h1 data-auto-id="product-title">Tシャツ</h1>
+		<div data-testid="price-component"><span>セール価格</span><span>¥7,744</span><b>¥9,680 通常価格</b></div>
+		<picture data-testid="pdp-gallery-picture"><img src="https://img/1.jpg"></picture>
+		<picture data-testid="pdp-gallery-picture"><img src="data:image/gif;base64,R0lGOD"></picture>
+		<script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": {"initialState": {"productStore": {
+			"products": {"AB1234": {"data": {
+				"product_description": {"text": "説明", "usps": ["綿100%"]},
+				"view_list": [{"type": "other", "image_url": "https://img/1.jpg"},
+					{"type": "videoasset", "image_url": "https://img/video.jpg"},
+					{"type": "model", "image_url": "https://img/2.jpg"}]}}}}}}}}</script>`),
+		"https://www.adidas.jp/-/AB1234.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkText(t, "AB1234", "description", got.Description, "説明")
+	checkList(t, "AB1234", "bullets", got.Bullets, []string{"綿100%"})
+	checkList(t, "AB1234", "images", got.ImageURLs, []string{"https://img/1.jpg", "https://img/2.jpg"})
+	checkText(t, "AB1234", "price text", got.PriceText, "セール価格 ¥7,744 ¥9,680 通常価格")
+	if got.PriceYen != 7744 {
+		t.Errorf("got price %d, want the sale price 7744", got.PriceYen)
 	}
 }
 
