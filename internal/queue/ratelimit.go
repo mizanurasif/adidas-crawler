@@ -145,3 +145,39 @@ func (q *Queue) Unblock(ctx context.Context, host string) error {
 	}
 	return nil
 }
+
+// SetInterval sets the time between requests to a site, adding the site if it
+// is new. It undoes any slowing down by TooManyRequests.
+func (q *Queue) SetInterval(ctx context.Context, host string, interval time.Duration) error {
+	_, err := q.pool.Exec(ctx, `
+		INSERT INTO sites (host, request_interval) VALUES ($1, $2)
+		ON CONFLICT (host) DO UPDATE SET request_interval = excluded.request_interval`,
+		host, interval)
+	if err != nil {
+		return fmt.Errorf("set request interval: %w", err)
+	}
+	return nil
+}
+
+// Sites returns the host of every site in the database.
+func (q *Queue) Sites(ctx context.Context) ([]string, error) {
+	return q.hosts(ctx, 0)
+}
+
+// BlockedSites returns the sites that stay closed until Unblock is called.
+func (q *Queue) BlockedSites(ctx context.Context) ([]string, error) {
+	return q.hosts(ctx, maxBlocks)
+}
+
+func (q *Queue) hosts(ctx context.Context, minBlocks int) ([]string, error) {
+	rows, err := q.pool.Query(ctx,
+		"SELECT host FROM sites WHERE consecutive_blocks >= $1 ORDER BY host", minBlocks)
+	if err != nil {
+		return nil, fmt.Errorf("list sites: %w", err)
+	}
+	hosts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list sites: %w", err)
+	}
+	return hosts, nil
+}

@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"adidas-crawler/internal/store"
+	"adidas-crawler/internal/testdb"
 )
 
 var ctx = context.Background()
@@ -21,33 +19,7 @@ var ctx = context.Background()
 // real crawl data is never touched.
 func newQueue(t *testing.T) *Queue {
 	t.Helper()
-	address := os.Getenv("TEST_DATABASE_URL")
-	if address == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-	conn, err := pgx.Connect(ctx, address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := fmt.Sprintf("test_queue_%d", time.Now().UnixNano())
-	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-		conn.Close(ctx)
-	})
-
-	u, err := url.Parse(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := u.Query()
-	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	db, err := store.Open(ctx, u.String())
+	db, err := store.Open(ctx, testdb.Address(t))
 	if err != nil {
 		t.Fatal(err)
 	}

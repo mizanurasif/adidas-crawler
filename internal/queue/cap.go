@@ -46,3 +46,22 @@ func returnSlot(ctx context.Context, tx pgx.Tx, id int64) error {
 	}
 	return nil
 }
+
+// HasWork reports whether any URL is being processed or could still be claimed,
+// now or after a retry delay or pause. When it returns false, the crawl is over.
+func (q *Queue) HasWork(ctx context.Context) (bool, error) {
+	var more bool
+	err := q.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT FROM urls JOIN sites USING (host)
+			WHERE (status = 'working' AND lease_until > now())
+			   OR (status IN ('queued', 'working')
+			       AND consecutive_blocks < $2
+			       AND (kind = 'reviews' OR has_product_slot
+			         OR (SELECT product_slots_used FROM crawl_state) < $1)))`,
+		q.maxProducts, maxBlocks).Scan(&more)
+	if err != nil {
+		return false, fmt.Errorf("check for remaining URLs: %w", err)
+	}
+	return more, nil
+}

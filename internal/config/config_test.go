@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const database = "POSTGRES_USER=u\nPOSTGRES_PASSWORD=p\nPOSTGRES_DB=d\n"
@@ -17,6 +18,7 @@ func load(t *testing.T, content string, env map[string]string) (Config, error) {
 	for _, key := range []string{
 		"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB",
 		"CRAWLER_SEED_URL", "CRAWLER_WORKERS", "CRAWLER_MAX_PRODUCTS",
+		"CRAWLER_REQUEST_INTERVAL", "CRAWLER_HAVE_PERMISSION",
 	} {
 		t.Setenv(key, env[key])
 	}
@@ -37,6 +39,8 @@ func TestLoadDefaults(t *testing.T) {
 		SeedURL:     "https://www.adidas.jp/men",
 		Workers:     4,
 		MaxProducts: 300,
+
+		RequestInterval: 2 * time.Second,
 	}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -79,11 +83,11 @@ func TestLoadEscapesPassword(t *testing.T) {
 }
 
 func TestLoadReportsEveryProblem(t *testing.T) {
-	_, err := load(t, "POSTGRES_USER=u\nCRAWLER_SEED_URL=adidas\nCRAWLER_WORKERS=many\nCRAWLER_MAX_PRODUCTS=0\n", nil)
+	_, err := load(t, "POSTGRES_USER=u\nCRAWLER_SEED_URL=adidas\nCRAWLER_WORKERS=many\nCRAWLER_MAX_PRODUCTS=0\nCRAWLER_REQUEST_INTERVAL=2\nCRAWLER_HAVE_PERMISSION=maybe\n", nil)
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, want := range []string{"POSTGRES_PASSWORD", "POSTGRES_DB", "seed URL", "CRAWLER_WORKERS", "max products"} {
+	for _, want := range []string{"POSTGRES_PASSWORD", "POSTGRES_DB", "seed URL", "CRAWLER_WORKERS", "max products", "CRAWLER_REQUEST_INTERVAL", "CRAWLER_HAVE_PERMISSION"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s:\n%v", want, err)
 		}

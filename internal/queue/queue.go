@@ -26,8 +26,8 @@ const (
 // last, so we only fetch more of them when we run out of products.
 var priority = map[Kind]int{Reviews: 1, Product: 2, Listing: 3}
 
-// leaseTime is how long a worker may hold a URL before others can take it.
-const leaseTime = 2 * time.Minute
+// LeaseTime is how long a worker may hold a URL before others can take it.
+const LeaseTime = 2 * time.Minute
 
 var (
 	// ErrNoJob means no URL is ready now. One may become ready later.
@@ -113,7 +113,7 @@ func (q *Queue) tryClaim(ctx context.Context) (j Job, ok bool, err error) {
 				LIMIT 1)
 			RETURNING id, url, host, kind, coalesce(product_no, ''), attempts,
 			          lease_token::text, has_product_slot`,
-			leaseTime, q.maxProducts,
+			LeaseTime, q.maxProducts,
 		).Scan(&j.ID, &j.URL, &j.Host, &j.Kind, &j.ProductNo, &j.Attempts, &j.token, &hasSlot)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoJob
@@ -154,7 +154,7 @@ func (q *Queue) Extend(ctx context.Context, j Job) error {
 	tag, err := q.pool.Exec(ctx, `
                 UPDATE urls SET lease_until = now() + $3::interval
                 WHERE id = $1 AND lease_token = $2`,
-		j.ID, j.token, leaseTime)
+		j.ID, j.token, LeaseTime)
 	if err != nil {
 		return fmt.Errorf("extend lease: %w", err)
 	}

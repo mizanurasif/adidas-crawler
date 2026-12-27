@@ -2,52 +2,15 @@ package store
 
 import (
 	"context"
-	"fmt"
-	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"adidas-crawler/internal/testdb"
 )
-
-// testDatabase returns an address that points at a new, empty schema, which is
-// dropped after the test. Real crawl data is never touched, even if
-// TEST_DATABASE_URL points at the crawler's own database.
-func testDatabase(t *testing.T) string {
-	t.Helper()
-	address := os.Getenv("TEST_DATABASE_URL")
-	if address == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("test_%d", time.Now().UnixNano())
-	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+name); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := conn.Exec(ctx, "DROP SCHEMA "+name+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-		conn.Close(ctx)
-	})
-
-	u, err := url.Parse(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("search_path", name)
-	u.RawQuery = q.Encode()
-	return u.String()
-}
 
 func open(t *testing.T, address string) *Store {
 	t.Helper()
@@ -67,7 +30,7 @@ func exec(t *testing.T, s *Store, sql string, args ...any) {
 }
 
 func TestOpenCreatesTablesWhenProcessesStartTogether(t *testing.T) {
-	address := testDatabase(t)
+	address := testdb.Address(t)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -98,7 +61,7 @@ func TestOpenCreatesTablesWhenProcessesStartTogether(t *testing.T) {
 }
 
 func TestOpenAgainKeepsData(t *testing.T) {
-	address := testDatabase(t)
+	address := testdb.Address(t)
 	exec(t, open(t, address), "UPDATE crawl_state SET product_slots_used = 7")
 
 	var used int
@@ -110,7 +73,7 @@ func TestOpenAgainKeepsData(t *testing.T) {
 }
 
 func TestSizeChartKeepsPageOrder(t *testing.T) {
-	s := open(t, testDatabase(t))
+	s := open(t, testdb.Address(t))
 	exec(t, s, "INSERT INTO products (product_no, url, name) VALUES ('CF7267', 'u', 'ロングスリーブTシャツ')")
 	// Saved out of order on purpose.
 	exec(t, s, `INSERT INTO size_measurements
@@ -135,7 +98,7 @@ func TestSizeChartKeepsPageOrder(t *testing.T) {
 }
 
 func TestSchemaRejectsBadRows(t *testing.T) {
-	s := open(t, testDatabase(t))
+	s := open(t, testdb.Address(t))
 	exec(t, s, "INSERT INTO sites (host) VALUES ('h')")
 	exec(t, s, "INSERT INTO urls (url, host, kind, product_no, priority) VALUES ('a', 'h', 'product', 'P1', 1)")
 

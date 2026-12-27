@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -22,6 +23,8 @@ const (
 	defaultSeedURL     = "https://www.adidas.jp/men"
 	defaultWorkers     = 4
 	defaultMaxProducts = 300
+
+	defaultRequestInterval = 2 * time.Second
 )
 
 // Config holds every setting the crawler needs.
@@ -30,6 +33,9 @@ type Config struct {
 	SeedURL     string // page the crawl starts from
 	Workers     int    // URLs processed at the same time by this process
 	MaxProducts int    // the crawl stops after saving this many products
+
+	RequestInterval time.Duration // between requests to one site, for all workers together
+	HavePermission  bool          // crawl even if robots.txt can't be read
 }
 
 // Load reads settings from the environment first, then from envFile, then from
@@ -53,6 +59,9 @@ func Load(envFile string) (Config, error) {
 		SeedURL:     s.text("CRAWLER_SEED_URL", defaultSeedURL),
 		Workers:     s.number("CRAWLER_WORKERS", defaultWorkers),
 		MaxProducts: s.number("CRAWLER_MAX_PRODUCTS", defaultMaxProducts),
+
+		RequestInterval: s.duration("CRAWLER_REQUEST_INTERVAL", defaultRequestInterval),
+		HavePermission:  s.yesNo("CRAWLER_HAVE_PERMISSION"),
 	}
 
 	if err := errors.Join(append(s.errs, cfg.Validate())...); err != nil {
@@ -74,6 +83,9 @@ func (c Config) Validate() error {
 	}
 	if c.MaxProducts < 1 {
 		errs = append(errs, fmt.Errorf("max products must be at least 1, got %d", c.MaxProducts))
+	}
+	if c.RequestInterval <= 0 {
+		errs = append(errs, fmt.Errorf("request interval must be more than 0, got %s", c.RequestInterval))
 	}
 	return errors.Join(errs...)
 }
@@ -128,4 +140,27 @@ func (s *settings) number(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func (s *settings) duration(key string, fallback time.Duration) time.Duration {
+	v := s.text(key, "")
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		s.errs = append(s.errs, fmt.Errorf("%s must be a time such as 2s or 500ms, got %q", key, v))
+		return fallback
+	}
+	return d
+}
+
+// yesNo returns false if key is missing.
+func (s *settings) yesNo(key string) bool {
+	v := s.text(key, "false")
+	yes, err := strconv.ParseBool(v)
+	if err != nil {
+		s.errs = append(s.errs, fmt.Errorf("%s must be true or false, got %q", key, v))
+	}
+	return yes
 }
